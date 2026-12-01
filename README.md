@@ -1,41 +1,44 @@
-# sc2-lighting
+# SC2.5 Lighting
 
-Lighting firmware for STM32F042 boards.
+Arduino firmware for STM32F042 lighting boards. It reads CAN messages and controls seven LED outputs on PA0-PA6.
 
-Before you build, set `#define BOARD` in `include/lightingCAN.h` to a value from 1 to 7.
+## Build
 
-> **Repository origin:** This Car 2.5 repository was created from the [`v2.0.00`](https://github.com/badgerloop-software/sc2-lighting/tree/v2.0.00) tag of the original [`badgerloop-software/sc2-lighting`](https://github.com/badgerloop-software/sc2-lighting) repository. The starting commit is `e87bede`.
+The project uses PlatformIO with the `stm32f042k6t6` environment, the Arduino framework, and the local `STM32_CAN` library.
 
-## Board map
+```sh
+pio run -e stm32f042k6t6
+```
 
-| BOARD | Role | LED 0 (PA0) | LED 1 (PA1) | CAN source |
-|-------|------|-------------|-------------|------------|
-| 1 | Left front | Left blink | Headlight | 0x300 bit 1 / bit 0 |
-| 2 | Right front | Right blink | Headlight | 0x300 bit 2 / bit 0 |
-| 3 | Left side | Left blink | BPS fault (local blink) | 0x300 bit 1 / 0x001 |
-| 4 | Right side | Right blink | Brake | 0x300 bit 2 / 0x207 bit 5 |
-| 5 | Left rear | Left blink | Brake | 0x300 bit 1 / 0x207 bit 5 |
-| 6 | Right rear plate | Right blink | Plate (always on) | 0x300 bit 2 / GPIO |
-| 7 | Rear reverse | Reverse | Brake | 0x207 bit 0 / bit 5 |
+To upload using the upload method configured for your board:
 
-## Blink sync
+```sh
+pio run -e stm32f042k6t6 -t upload
+```
 
-The steering wheel (or the can-bounce bench tool) sets the blink phase on CAN `0x300`.
-Each lighting board copies those bits. Turn signals do not blink locally.
+Select the board mapping by changing `BOARD` in [`include/lightingCAN.h`](include/lightingCAN.h):
 
-## Bench test with can-bounce
+| Value | Mapping |
+|-------|---------|
+| `FRONT_BOARD` (`1`) | Front lighting |
+| `BACK_BOARD` (`2`) | Rear lighting |
 
-1. Flash can-bounce to the F767 Nucleo.
-2. Set `BOARD` in `lightingCAN.h`. Then flash sc2-lighting.
-3. Connect CAN H and CAN L at 250 kbps.
-4. Open the can-bounce serial monitor at 115200 baud.
+`BOARD` currently defaults to `BACK_BOARD`. The code defines no mappings for other values.
 
-| Key | Signal |
-|-----|--------|
-| 1 | Left blink |
-| 2 | Right blink |
-| 3 | Headlight |
-| 4 | Brake |
-| 5 | BPS fault |
-| 6 | Hazards (both sides blink together) |
-| 7 | Reverse (`0x207` direction bit) |
+## CAN and outputs
+
+The CAN controller runs at 250 kbps. Each received message uses byte 0 as a bit field to set the corresponding output; `0` turns it off and `1` turns it on.
+
+| Output | Pin | Front mapping (`BOARD=1`) | Rear mapping (`BOARD=2`) |
+|--------|-----|---------------------------|--------------------------|
+| LED 0 | PA0 | `0x300`, bit 1 | `0x300`, bit 1 |
+| LED 1 | PA1 | `0x300`, bit 1 | `0x207`, bit 0 |
+| LED 2 | PA2 | `0x300`, bit 0 | `0x207`, bit 5 |
+| LED 3 | PA3 | `0x207`, bit 5 | Always on |
+| LED 4 | PA4 | `0x300`, bit 0 | `0x207`, bit 5 |
+| LED 5 | PA5 | `0x300`, bit 2 | `0x207`, bit 0 |
+| LED 6 | PA6 | `0x300`, bit 2 | `0x300`, bit 2 |
+
+On the rear mapping, PA3 is set high during setup and its CAN input is ignored. The firmware currently does not enable local blinking: the LED states are initialized with blinking disabled, and the received CAN bits directly set the outputs.
+
+The main loop processes queued CAN messages for up to 50 ms, then refreshes output states. `LightingCAN::send()` can send a one-byte `0x01` payload on `0x799` for the front mapping or `0x798` for the rear mapping, but the main loop does not call it.
